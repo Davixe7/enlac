@@ -5,27 +5,41 @@ namespace App\Http\Controllers;
 use App\Mail\DeductibleReceiptRequested;
 use App\Models\PaymentPromise;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Mail;
 
 class PaymentPromiseController extends Controller
 {
-    /**
-     * Store a newly created resource in storage.
-     */
+    private function normalizeDate(?string $value): ?string
+    {
+        if (!$value) {
+            return null;
+        }
+
+        if (preg_match('/^\d{2}\/\d{2}\/\d{4}$/', $value)) {
+            return Carbon::createFromFormat('d/m/Y', $value)->format('Y-m-d');
+        }
+
+        return Carbon::parse($value)->format('Y-m-d');
+    }
+
     public function store(Request $request)
     {
         $data = $request->validate([
             'procuration_activity_id' => ['required', 'integer', 'exists:procuration_activities,id'],
             'donor_id'                => ['required', 'integer', 'exists:donors,id'],
             'payment_type'            => ['nullable', 'string', 'max:255'],
-            'amount'                  => ['required', 'numeric', 'gt:0', 'max:99999999.99'],
-            'date'                    => ['required', 'date'],
-            'radiomarathon_key_id'    => ['required', 'integer', 'exists:radiomarathon_keys,id'],
+            'amount'                  => ['required_if:payment_type,Efectivo', 'nullable', 'numeric', 'min:0', 'max:99999999.99'],
+            'species_description'     => ['required_if:payment_type,Especie', 'nullable', 'string', 'max:1000'],
+            'date'                    => ['nullable', 'string'],
+            'radiomarathon_key_id'    => ['nullable', 'integer', 'exists:radiomarathon_keys,id'],
             'anonymous'               => ['sometimes', 'boolean'],
             'deductible_receipt'      => ['sometimes', 'boolean'],
         ]);
+
+        $data['date'] = $this->normalizeDate($data['date'] ?? null);
 
         $paymentPromise = PaymentPromise::create($data);
 
@@ -42,21 +56,31 @@ class PaymentPromiseController extends Controller
         ]);
     }
 
-    public function update(Request $request, PaymentPromise $payment_promise){
+    public function update(Request $request, PaymentPromise $payment_promise)
+    {
         $validated = $request->validate([
-            'anonymous'          => 'sometimes|boolean',
-            'deductible_receipt' => 'sometimes|boolean',
-            'published_at'       => 'sometimes',
+            'payment_type'         => ['sometimes', 'nullable', 'string', 'max:255'],
+            'amount'               => ['required_if:payment_type,Efectivo', 'sometimes', 'nullable', 'numeric', 'min:0', 'max:99999999.99'],
+            'species_description'  => ['required_if:payment_type,Especie', 'sometimes', 'nullable', 'string', 'max:1000'],
+            'date'                 => ['sometimes', 'nullable', 'string'],
+            'radiomarathon_key_id' => ['sometimes', 'nullable', 'integer', 'exists:radiomarathon_keys,id'],
+            'anonymous'            => ['sometimes', 'boolean'],
+            'deductible_receipt'   => ['sometimes', 'boolean'],
+            'published_at'         => ['sometimes'],
         ]);
 
-        // Guardar si se está intentando publicar
-        $isPublishing = !empty($validated['published_at']);
+        if (array_key_exists('date', $validated)) {
+            $validated['date'] = $this->normalizeDate($validated['date']);
+        }
 
-        $validated['published_at'] = $isPublishing ? now() : null;
+        $isPublishing = false;
+        if (array_key_exists('published_at', $validated)) {
+            $isPublishing = !empty($validated['published_at']);
+            $validated['published_at'] = $isPublishing ? now() : null;
+        }
 
         $payment_promise->update($validated);
 
-        // SOLO SI SE PUBLICÓ: Emitir evento al caché del Stream
         if ($isPublishing) {
             $payment_promise->load('donor');
 
@@ -71,7 +95,7 @@ class PaymentPromiseController extends Controller
             $payload = [
                 'donor_name'   => $donorName ?: 'Anónimo',
                 'company_name' => $companyName,
-                'amount'       => (float) $payment_promise->amount,
+                'amount'       => (float) ($payment_promise->amount ?? 0),
                 'timestamp'    => microtime(true)
             ];
 

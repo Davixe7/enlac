@@ -9,18 +9,20 @@ use App\Services\DonationService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class DonationController extends Controller
 {
-     public function __construct(
+    public function __construct(
         protected DonationService $donationService
     ) {}
 
-    public function index(Request $request) {
+    public function index(Request $request)
+    {
         $query = Donation::query();
 
-        if( $request->has('raffle_ticket_id') ){
+        if ($request->has('raffle_ticket_id')) {
             $query->where('raffle_ticket_id', $request->raffle_ticket_id);
         }
 
@@ -89,8 +91,34 @@ class DonationController extends Controller
 
         $donation->load(['donor', 'sponsor', 'fiscalRecord', 'procurationActivity', 'radiomarathonKey']);
 
+        // Stream: Donativos Varios en Efectivo >= $5,000.00 MXN
+        if (!in_array($donation->source, ['prospecto', 'boteo']) && $donation->donation_type === 'Efectivo') {
+            $amountMxn = $donation->currency === 'USD'
+                ? (float) ($donation->equivalent_amount_mxn ?? 0)
+                : (float) ($donation->amount ?? 0);
+
+            if ($amountMxn >= 5000) {
+                $donorName = $request->input('full_name') ?: ($donation->donor_name ?? 'Público General');
+                $companyName = $request->input('company_name');
+
+                if (!$companyName && preg_match('/^(.*?)\s*\((.*?)\)$/', $donorName, $matches)) {
+                    $donorName = trim($matches[1]);
+                    $companyName = trim($matches[2]);
+                }
+
+                $payload = [
+                    'donor_name'   => $donorName ?: 'Público General',
+                    'company_name' => $companyName,
+                    'amount'       => $amountMxn,
+                    'timestamp'    => microtime(true),
+                ];
+
+                Cache::put("radiomarathon_{$donation->procuration_activity_id}_latest_stream", $payload, 3600);
+            }
+        }
+
         $pdf = Pdf::loadView('pdf.radiomarathon_receipt', compact('donation'))
-                ->setPaper([0, 0, 226.77, 368.5], 'portrait');
+            ->setPaper([0, 0, 226.77, 368.5], 'portrait');
 
         return $pdf->download('recibo_radiomarathon_' . $donation->folio_number . '.pdf');
     }

@@ -372,9 +372,17 @@ Route::middleware('auth:sanctum')->group(function () {
 
     Route::get('radiomarathon/{procuration_activity}/donors', function(Request $request, ProcurationActivity $procurationActivity){
         $data = Donor::whereJsonContains('prospect_for', 'Radiomaratón')
-        ->with(['payment_promises' => function($query) use ($procurationActivity) {
-            $query->where('procuration_activity_id', $procurationActivity->id);
-        }])
+        ->with([
+            'payment_promises' => function($query) use ($procurationActivity) {
+                $query->where('procuration_activity_id', $procurationActivity->id);
+            },
+            'donations' => function($query) use ($procurationActivity) {
+                $query->where('procuration_activity_id', $procurationActivity->id)
+                    ->where('source', 'prospecto')
+                    ->whereNull('cancelled_at')
+                    ->latest();
+            }
+        ])
         ->withSum([
             'payment_promises' => fn ($query) => $query->where('procuration_activity_id', $procurationActivity->id)
         ], 'amount')
@@ -382,7 +390,8 @@ Route::middleware('auth:sanctum')->group(function () {
             'donations' => function ($query) use ($procurationActivity) {
                 $query
                 ->where('procuration_activity_id', $procurationActivity->id)
-                ->where('source', 'prospecto');
+                ->where('source', 'prospecto')
+                ->whereNull('cancelled_at');
             }
         ], 'amount')
         ->get();
@@ -449,14 +458,18 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Consultar métricas y último donativo para el Stream
     Route::get('radiomarathon/{procuration_activity}/stream', function(ProcurationActivity $procurationActivity) {
-        $boteo    = BoteoPublishedAmount::whereProcurationActivityId($procurationActivity->id)->sum('amount');
+        $boteo = BoteoPublishedAmount::whereProcurationActivityId($procurationActivity->id)->sum('amount');
 
-        // Filtrar para que SOLO sume las promesas PUBLICADAS
+        // Prospectos publicados (si tu cliente pide sumar pagos reales en lugar de promesas, se cambia aquí)
         $promises = PaymentPromise::whereProcurationActivityId($procurationActivity->id)
             ->whereNotNull('published_at')
             ->sum('amount');
 
-        $others   = Donation::whereProcurationActivityId($procurationActivity->id)->whereNotIn('source', ['prospecto', 'boteo'])->sum('amount');
+        // Donativos Varios: MXN -> amount | USD -> equivalent_amount_mxn
+        $others = Donation::whereProcurationActivityId($procurationActivity->id)
+            ->whereNotIn('source', ['prospecto', 'boteo'])
+            ->whereNull('cancelled_at')
+            ->sum(DB::raw("CASE WHEN currency = 'USD' THEN COALESCE(equivalent_amount_mxn, 0) ELSE COALESCE(amount, 0) END"));
 
         $latest = Cache::get("radiomarathon_{$procurationActivity->id}_latest_stream");
 
