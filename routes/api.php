@@ -460,10 +460,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('radiomarathon/{procuration_activity}/stream', function(ProcurationActivity $procurationActivity) {
         $boteo = BoteoPublishedAmount::whereProcurationActivityId($procurationActivity->id)->sum('amount');
 
-        // Prospectos publicados (si tu cliente pide sumar pagos reales en lugar de promesas, se cambia aquí)
+        // Prospectos publicados: MXN -> amount | USD -> equivalent_amount_mxn
         $promises = PaymentPromise::whereProcurationActivityId($procurationActivity->id)
             ->whereNotNull('published_at')
-            ->sum('amount');
+            ->sum(DB::raw("CASE WHEN currency = 'USD' THEN COALESCE(equivalent_amount_mxn, 0) ELSE COALESCE(amount, 0) END"));
 
         // Donativos Varios: MXN -> amount | USD -> equivalent_amount_mxn
         $others = Donation::whereProcurationActivityId($procurationActivity->id)
@@ -479,7 +479,7 @@ Route::middleware('auth:sanctum')->group(function () {
             'latest' => $latest
         ]);
     });
-});
+    });
 
 Route::get('public/raffles/{raffle}', function (\App\Models\Raffle $raffle) {
     $data = $raffle->load([

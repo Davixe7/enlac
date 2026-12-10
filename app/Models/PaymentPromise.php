@@ -10,10 +10,13 @@ class PaymentPromise extends Model
     protected $guarded = [];
 
     protected $casts = [
-        'published_at'       => 'date:d/m/Y H:i',
-        'date'               => 'date:d/m/Y',
-        'anonymous'          => 'boolean',
-        'deductible_receipt' => 'boolean',
+        'published_at'          => 'date:d/m/Y H:i',
+        'date'                  => 'date:d/m/Y',
+        'anonymous'             => 'boolean',
+        'deductible_receipt'    => 'boolean',
+        'amount'                => 'decimal:2',
+        'exchange_rate'         => 'float',
+        'equivalent_amount_mxn' => 'decimal:2',
     ];
 
     /**
