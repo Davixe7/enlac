@@ -36,6 +36,14 @@ class DonationService
         return $donation;
     }
 
+    public function updateRadiomarathon(Donation $donation, array $data): Donation
+    {
+        $data = $this->prepareDonationData($data);
+        $donation->update($data);
+
+        return $donation->fresh();
+    }
+
     private function prepareDonationData(array $data): array
     {
         if (!isset($data['amount']) || $data['amount'] === '' || $data['amount'] === null) {

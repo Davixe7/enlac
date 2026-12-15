@@ -107,6 +107,7 @@ class DonationController extends Controller
                 }
 
                 $payload = [
+                    'donation_id'  => $donation->id,
                     'donor_name'   => $donorName ?: 'Público General',
                     'company_name' => $companyName,
                     'amount'       => $amountMxn,
@@ -121,6 +122,50 @@ class DonationController extends Controller
             ->setPaper([0, 0, 226.77, 368.5], 'portrait');
 
         return $pdf->download('recibo_radiomarathon_' . $donation->folio_number . '.pdf');
+    }
+
+    public function updateRadiomarathon(StoreDonationRequest $request, Donation $donation): JsonResponse
+    {
+        $data = $request->validated();
+        $data['activity_type'] = 'radiomarathon';
+
+        $donation = $this->donationService->updateRadiomarathon($donation, $data);
+
+        // Opción A: Si el donativo editado es el que está actualmente en el tarjetón del Stream, actualizarlo en silencio
+        $cacheKey = "radiomarathon_{$donation->procuration_activity_id}_latest_stream";
+        $latest = Cache::get($cacheKey);
+
+        if ($latest && isset($latest['donation_id']) && (int) $latest['donation_id'] === (int) $donation->id) {
+            $isGeneralCash = !in_array($donation->source, ['prospecto', 'boteo']) && $donation->donation_type === 'Efectivo';
+            $amountMxn = $donation->currency === 'USD'
+                ? (float) ($donation->equivalent_amount_mxn ?? 0)
+                : (float) ($donation->amount ?? 0);
+
+            if ($isGeneralCash && $amountMxn >= 5000) {
+                $donorName = $request->input('full_name') ?: ($donation->donor_name ?? 'Público General');
+                $companyName = $request->input('company_name');
+
+                if (!$companyName && preg_match('/^(.*?)\s*\((.*?)\)$/', $donorName, $matches)) {
+                    $donorName = trim($matches[1]);
+                    $companyName = trim($matches[2]);
+                }
+
+                Cache::put($cacheKey, [
+                    'donation_id'  => $donation->id,
+                    'donor_name'   => $donorName ?: 'Público General',
+                    'company_name' => $companyName,
+                    'amount'       => $amountMxn,
+                    'timestamp'    => $latest['timestamp'],
+                ], 3600);
+            } else {
+                Cache::forget($cacheKey);
+            }
+        }
+
+        return response()->json([
+            'message' => 'Donativo actualizado exitosamente',
+            'data'    => $donation
+        ]);
     }
 
     public function getLinesByDonor($donorId): JsonResponse

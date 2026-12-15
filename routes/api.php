@@ -351,6 +351,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('donations/store-and-print', [DonationController::class, 'storeAndPrint']);
     Route::post('donations/store-and-print-radiomarathon', [DonationController::class, 'storeAndPrintRadiomarathon']);
     Route::post('radiomarathon-calls/print', [RadiomarathonCallController::class, 'storeAndPrint']);
+    Route::put('donations/{donation}/update-radiomarathon', [DonationController::class, 'updateRadiomarathon']);
     Route::get('/reports/donations/export', [DonationReportController::class, 'export']);
     Route::get('donations/export', DonationExportController::class);
     Route::post('donations/{donation}/cancel', [DonationController::class, 'cancel']);
@@ -412,6 +413,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('radiomarathon/{procuration_activity}/others', function(Request $request, ProcurationActivity $procurationActivity){
         $data = Donation::where('procuration_activity_id', $procurationActivity->id)
         ->whereNotIn('source', ['prospecto', 'boteo'])
+        ->whereNull('cancelled_at')
         ->with('donor')
         ->latest()
         ->get();
